@@ -1,0 +1,69 @@
+name: Deployment of AWS Three Tier Architecture in Dev Environment
+
+description: This deployment pipeline is used for deployment of AWS Three Tier Architecture via Terraform i Development Environment
+
+on: 
+    push:
+        branches:
+            - master
+
+        paths-ignore:
+            - Environments/Test/**
+            - Environments/Staging/**
+            - Environments/Production/**
+
+    workflow_dispatch:
+
+
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+
+
+concurrency:
+  group: terraform-dev
+  cancel-in-progress: false
+
+
+jobs:
+    
+    terraform-plan-drift-check:
+        uses: ./.github/workflows/reusable-terraform-drift-check.yml
+        with:
+            execution-environment: dev
+        secrets: inherit    
+
+
+    terraform-plan-apply-if-no-drift:
+        needs: terraform-plan-drift-check
+        if: ${{needs.terraform-plan-drift-check.outputs.drift-check == '0' && github.event_name == 'workflow_dispatch'}}
+        uses: ./.github/workflows/reusable-terraform-plan-apply.yml
+        with:
+            execution-environment: dev
+        secrets: inherit
+
+
+    terraform-check-resources:
+        needs: [terraform-plan-apply-if-no-drift]
+        uses: ./.github/workflows/reusable-terraform-state-list.yml
+        with:
+            execution-environment: dev
+        secrets: inherit
+
+    terraform-show-website-url:
+        runs-on: ubuntu-latest
+        needs: terraform-plan-apply-if-no-drift 
+        steps:
+            - name: show-website-url
+              run: |
+                echo "WEBSITE URL IS ${{needs.terraform-plan-apply-if-no-drift.outputs.WEBSITE_URL}}"
+                echo "WEBSITE URL IS ${{needs.terraform-plan-apply-if-no-drift.outputs.WEBSITE_URL}}" > website_url.txt
+
+            - name: upload-website-url
+              uses: actions/upload-artifact@v4
+              with:
+                name: WEBSITE_URL
+                path: ${{ vars.TF_ENVIRONMENT }}/website_url.txt
+                if-no-files-found: error
+
